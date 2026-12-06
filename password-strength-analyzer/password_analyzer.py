@@ -51,20 +51,40 @@ def normalize_password(password):
 
 def load_common_passwords(file_path):
     """
-    Load the local common-password dictionary.
+    Load a UTF-8 common-password dictionary.
+
+    Missing files, directories, unreadable files, invalid UTF-8 data,
+    and dictionaries without usable entries are reported as errors.
+    Blank lines and comment lines beginning with # are ignored.
     """
 
-    if not file_path.is_file():
+    dictionary_path = Path(file_path)
+
+    if not dictionary_path.exists():
         raise FileNotFoundError(
-            f"Password dictionary not found: {file_path}"
+            f"Password dictionary not found: {dictionary_path}"
         )
 
-    with file_path.open("r", encoding="utf-8") as file:
-        return {
+    if not dictionary_path.is_file():
+        raise IsADirectoryError(
+            f"Expected a dictionary file, but received a directory: "
+            f"{dictionary_path}"
+        )
+
+    with dictionary_path.open("r", encoding="utf-8") as file:
+        passwords = {
             normalize_password(line.strip())
             for line in file
             if line.strip() and not line.lstrip().startswith("#")
         }
+
+    if not passwords:
+        raise ValueError(
+            f"Password dictionary contains no usable entries: "
+            f"{dictionary_path}"
+        )
+
+    return passwords
 
 # This function reads a file containing a list of common passwords, normalizes each password using the normalize_password function, and returns a set of normalized passwords. It ignores empty lines and comments (lines starting with '#'). If the specified file does not exist, it raises a FileNotFoundError.
 # ==========================================
@@ -358,17 +378,49 @@ def main(argv=None):
     try:
         common_passwords = load_common_passwords(args.wordlist)
 
+    except FileNotFoundError as error:
+        print(f"ERROR: Password dictionary not found. {error}")
+        return 1
+
+    except IsADirectoryError as error:
+        print(f"ERROR: The wordlist path must point to a file. {error}")
+        return 1
+
+    except PermissionError as error:
+        print(f"ERROR: Permission denied when reading the dictionary. {error}")
+        return 1
+
+    except UnicodeDecodeError:
+        print(
+            "ERROR: The password dictionary is not valid UTF-8. "
+            "Please provide a UTF-8 text file."
+        )
+        return 1
+
+    except ValueError as error:
+        print(f"ERROR: {error}")
+        return 1
+
     except OSError as error:
-        print(f"Error loading password dictionary: {error}")
+        print(f"ERROR: Unable to read the password dictionary. {error}")
         return 1
 
     print("Enter a fictional test password.")
     print("Your input will not be displayed or stored.")
 
-    password = getpass("\nEnter password: ")
+    try:
+        password = getpass("\nEnter password: ")
 
-    if not password:
-        print("Error: Password cannot be empty.")
+    except KeyboardInterrupt:
+        print("\nInput cancelled. Exiting Password Strength Analyzer.")
+        return 130
+
+    except EOFError:
+        print("\nInput ended unexpectedly. Exiting Password Strength Analyzer.")
+        return 1
+
+    if not password or not password.strip():
+        print("ERROR: Password cannot be empty or whitespace only.")
         return 1
 
     results = analyze_password(

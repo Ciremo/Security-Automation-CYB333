@@ -218,13 +218,14 @@ class TestPasswordAnalyzer(unittest.TestCase):
 
             self.assertTrue(check_common_password("p@ssw0rd", words))
 
-    # Test 17: Handle an empty dictionary
+    # Test 17: Reject a dictionary with no usable entries
     def test_empty_password_dictionary(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             dictionary = Path(temp_dir) / "empty.txt"
-            dictionary.write_text("# No entries yet\n\n", encoding="utf-8")
+            dictionary.write_text("", encoding="utf-8")
 
-            self.assertEqual(load_common_passwords(dictionary), set())
+            with self.assertRaises(ValueError):
+                load_common_passwords(dictionary)
 
     # Test 18: Use the custom dictionary supplied at the command line
     def test_cli_uses_custom_dictionary(self):
@@ -256,7 +257,7 @@ class TestPasswordAnalyzer(unittest.TestCase):
 
             self.assertEqual(exit_code, 1)
             self.assertIn(
-                "Error loading password dictionary",
+                "Password dictionary not found",
                 output.getvalue()
             )
             mocked_getpass.assert_not_called()
@@ -305,6 +306,118 @@ class TestPasswordAnalyzer(unittest.TestCase):
             self.common_passwords
         )
         self.assertIsNone(match_type)
+
+
+    # ======================================
+    # Eight additional error-handling tests
+    # ======================================
+
+    # Test 25: Reject a directory supplied as a dictionary
+    def test_directory_supplied_instead_of_dictionary_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+
+            with self.assertRaises(IsADirectoryError):
+                load_common_passwords(directory)
+
+    # Test 26: Stop the application when the dictionary is empty
+    def test_cli_rejects_empty_dictionary(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "empty.txt"
+            dictionary.write_text("", encoding="utf-8")
+            output = io.StringIO()
+
+            with patch("password_analyzer.getpass") as mocked_getpass:
+                with redirect_stdout(output):
+                    exit_code = main(["--wordlist", str(dictionary)])
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn("no usable entries", output.getvalue())
+            mocked_getpass.assert_not_called()
+
+    # Test 27: Reject a dictionary containing comments but no entries
+    def test_comment_only_dictionary_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "comments_only.txt"
+            dictionary.write_text(
+                "# First comment\n   # Another comment\n\n",
+                encoding="utf-8"
+            )
+
+            with self.assertRaises(ValueError):
+                load_common_passwords(dictionary)
+
+    # Test 28: Handle a dictionary containing invalid UTF-8 data
+    def test_cli_handles_invalid_utf8_dictionary(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "invalid_encoding.txt"
+            dictionary.write_bytes(b"password\n\xff\xfe")
+            output = io.StringIO()
+
+            with patch("password_analyzer.getpass") as mocked_getpass:
+                with redirect_stdout(output):
+                    exit_code = main(["--wordlist", str(dictionary)])
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn("not valid UTF-8", output.getvalue())
+            mocked_getpass.assert_not_called()
+
+    # Test 29: Handle a permission-denied dictionary
+    def test_cli_handles_permission_error(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "restricted.txt"
+            dictionary.write_text("password\n", encoding="utf-8")
+            output = io.StringIO()
+
+            with patch.object(
+                Path, "open", side_effect=PermissionError("Access denied")
+            ):
+                with redirect_stdout(output):
+                    exit_code = main(["--wordlist", str(dictionary)])
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn("Permission denied", output.getvalue())
+
+    # Test 30: Reject a password containing only whitespace
+    def test_whitespace_only_password_is_rejected(self):
+        output = io.StringIO()
+
+        with patch("password_analyzer.getpass", return_value="     "):
+            with redirect_stdout(output):
+                exit_code = main([
+                    "--wordlist", str(self.default_dictionary_path)
+                ])
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("whitespace only", output.getvalue())
+
+    # Test 31: Exit cleanly when the user presses Ctrl+C
+    def test_keyboard_interrupt_is_handled(self):
+        output = io.StringIO()
+
+        with patch(
+            "password_analyzer.getpass", side_effect=KeyboardInterrupt
+        ):
+            with redirect_stdout(output):
+                exit_code = main([
+                    "--wordlist", str(self.default_dictionary_path)
+                ])
+
+        self.assertEqual(exit_code, 130)
+        self.assertIn("Input cancelled", output.getvalue())
+
+    # Test 32: Exit cleanly when the input stream closes
+    def test_eof_error_is_handled(self):
+        output = io.StringIO()
+
+        with patch("password_analyzer.getpass", side_effect=EOFError):
+            with redirect_stdout(output):
+                exit_code = main([
+                    "--wordlist", str(self.default_dictionary_path)
+                ])
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Input ended unexpectedly", output.getvalue())
 
 
 if __name__ == "__main__":
