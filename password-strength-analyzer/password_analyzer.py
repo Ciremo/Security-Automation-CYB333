@@ -71,15 +71,54 @@ def load_common_passwords(file_path):
 # MODULE 3: COMMON PASSWORD DETECTION
 # ==========================================
 
-def check_common_password(password, common_passwords):
+def find_common_password_match(password, common_passwords):
     """
-    Check whether a password matches a common
-    password or predictable substitution.
+    Identify exact common-password matches and predictable variants.
+
+    A variant is detected when a common password appears at the beginning
+    or end of the entered password and the remaining characters include
+    digits or symbols. This is a heuristic, not a complete password
+    strength assessment method.
     """
 
     normalized = normalize_password(password)
 
-    return normalized in common_passwords
+    # First check for an exact match after common substitution normalization.
+    if normalized in common_passwords:
+        return "exact"
+
+    raw_password = password.casefold()
+
+    # Check prefixes and suffixes for a common password with added
+    # numbers or symbols, such as password123! or 2026!password.
+    for split_position in range(4, len(raw_password) - 3):
+        prefix = normalize_password(raw_password[:split_position])
+        suffix = normalize_password(raw_password[split_position:])
+
+        suffix_has_decoration = any(
+            not character.isalpha()
+            for character in raw_password[split_position:]
+        )
+        prefix_has_decoration = any(
+            not character.isalpha()
+            for character in raw_password[:split_position]
+        )
+
+        if prefix in common_passwords and suffix_has_decoration:
+            return "decorated"
+
+        if suffix in common_passwords and prefix_has_decoration:
+            return "decorated"
+
+    return None
+
+
+def check_common_password(password, common_passwords):
+    """
+    Return True for exact common-password matches or detected variants.
+    """
+
+    return find_common_password_match(password, common_passwords) is not None
 
 # This function checks if a given password, after normalization, exists in the set of common passwords. It returns True if the password is found in the common passwords set, indicating that it is weak, and False otherwise.
 # ==========================================
@@ -139,9 +178,10 @@ def analyze_password(password, common_passwords):
     an educational strength rating.
     """
 
-    common_match = check_common_password(
+    common_match_type = find_common_password_match(
         password, common_passwords
     )
+    common_match = common_match_type is not None
 
     repeated = check_repeated_characters(password)
 
@@ -152,7 +192,7 @@ def analyze_password(password, common_passwords):
     issues = []
 
     if common_match:
-        issues.append("Matches a common password or substitution.")
+        issues.append("Matches a common password or a predictable variant.")
 
     if length < MIN_RECOMMENDED_LENGTH:
         issues.append(
@@ -184,6 +224,7 @@ def analyze_password(password, common_passwords):
         "length": length,
         "strength": strength,
         "common_match": common_match,
+        "common_match_type": common_match_type,
         "repeated": repeated,
         "sequence": sequence,
         "issues": issues
@@ -247,10 +288,14 @@ def display_results(results, recommendations):
 
     print("\nSecurity checks:")
 
-    print(
-        "Common password:",
+    common_status = (
         "Detected" if results["common_match"] else "Not detected"
     )
+
+    if results.get("common_match_type") == "decorated":
+        common_status += " (predictable variant)"
+
+    print("Common password:", common_status)
 
     print(
         "Repeated characters:",

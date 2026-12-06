@@ -11,6 +11,7 @@ from password_analyzer import (
     load_common_passwords,
     normalize_password,
     check_common_password,
+    find_common_password_match,
     check_repeated_characters,
     check_sequences,
     analyze_password,
@@ -259,6 +260,51 @@ class TestPasswordAnalyzer(unittest.TestCase):
                 output.getvalue()
             )
             mocked_getpass.assert_not_called()
+
+
+    # ======================================
+    # Five additional common-password pattern tests
+    # ======================================
+
+    # Test 20: Detect a common password with a numeric/symbol suffix
+    def test_common_password_decorated_suffix(self):
+        match_type = find_common_password_match(
+            "Password123!",
+            self.common_passwords
+        )
+        self.assertEqual(match_type, "decorated")
+
+    # Test 21: Detect a common password with a numeric/symbol prefix
+    def test_common_password_decorated_prefix(self):
+        match_type = find_common_password_match(
+            "2026!password",
+            self.common_passwords
+        )
+        self.assertEqual(match_type, "decorated")
+
+    # Test 22: Detect substitutions combined with added characters
+    def test_common_password_substitution_with_suffix(self):
+        match_type = find_common_password_match(
+            "P@ssw0rd2026!",
+            self.common_passwords
+        )
+        self.assertEqual(match_type, "decorated")
+
+    # Test 23: Detect a common base followed by a word and digits
+    def test_common_password_with_extra_word_and_digits(self):
+        match_type = find_common_password_match(
+            "password123!Extra",
+            self.common_passwords
+        )
+        self.assertEqual(match_type, "decorated")
+
+    # Test 24: Do not flag a common word followed only by letters
+    def test_common_word_with_letters_only_is_not_decorated(self):
+        match_type = find_common_password_match(
+            "passwordmanager",
+            self.common_passwords
+        )
+        self.assertIsNone(match_type)
 
 
 if __name__ == "__main__":
