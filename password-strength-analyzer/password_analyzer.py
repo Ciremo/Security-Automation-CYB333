@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 
-from getpass import getpass
-from pathlib import Path
-import re
+import argparse # Parse optional command-line arguments
+from getpass import getpass # Securely prompt for password input without echoing to the console
+from pathlib import Path # Import Path class for handling file paths
+import re # Import regular expressions module for pattern matching
 
-
+# This script is a password strength analyzer that evaluates the security of user-provided passwords based on various criteria, including common password detection, repeated characters, and predictable sequences. It provides recommendations for improving password strength without revealing the actual password entered by the user.
 # ==========================================
 # PASSWORD STRENGTH ANALYZER
 # Configuration
 # ==========================================
 
 COMMON_PASSWORDS_FILE = Path(__file__).with_name(
-    "common_passwords.txt"
+    "common_passwords.txt"                          # Local common-password dictionary
 )
 
-MIN_RECOMMENDED_LENGTH = 15
+MIN_RECOMMENDED_LENGTH = 15                         # Minimum recommended password length for strong security
 
 
 # Common character substitutions used in weak passwords.
@@ -30,6 +31,7 @@ SUBSTITUTIONS = str.maketrans({
 })
 
 
+# This mapping is used to normalize passwords by replacing common substitutions with their standard characters, allowing for better detection of weak passwords that use predictable character replacements.
 # ==========================================
 # MODULE 1: PASSWORD NORMALIZATION
 # ==========================================
@@ -42,7 +44,7 @@ def normalize_password(password):
 
     return password.casefold().translate(SUBSTITUTIONS)
 
-
+# This function takes a password as input, converts it to lowercase (casefold), and applies the character substitutions defined in the SUBSTITUTIONS mapping. This normalization helps in detecting weak passwords that use common substitutions, making it easier to compare against a list of common passwords.
 # ==========================================
 # MODULE 2: LOAD COMMON PASSWORDS
 # ==========================================
@@ -64,7 +66,7 @@ def load_common_passwords(file_path):
             if line.strip() and not line.lstrip().startswith("#")
         }
 
-
+# This function reads a file containing a list of common passwords, normalizes each password using the normalize_password function, and returns a set of normalized passwords. It ignores empty lines and comments (lines starting with '#'). If the specified file does not exist, it raises a FileNotFoundError.
 # ==========================================
 # MODULE 3: COMMON PASSWORD DETECTION
 # ==========================================
@@ -79,7 +81,7 @@ def check_common_password(password, common_passwords):
 
     return normalized in common_passwords
 
-
+# This function checks if a given password, after normalization, exists in the set of common passwords. It returns True if the password is found in the common passwords set, indicating that it is weak, and False otherwise.
 # ==========================================
 # MODULE 4: REPEATED CHARACTER DETECTION
 # ==========================================
@@ -91,7 +93,7 @@ def check_repeated_characters(password):
 
     return re.search(r"(.)\1{2,}", password) is not None
 
-
+# This function uses a regular expression to check for three or more consecutive repeated characters in the password. It returns True if such a pattern is found, indicating a potential weakness in the password, and False otherwise.
 # ==========================================
 # MODULE 5: PREDICTABLE SEQUENCE DETECTION
 # ==========================================
@@ -126,7 +128,7 @@ def check_sequences(password):
 
     return False
 
-
+# This function checks for predictable sequences of four or more characters in the password. It looks for sequences in numerical, alphabetical, and common keyboard patterns. The function returns True if any such sequence is found, indicating a potential weakness, and False otherwise.
 # ==========================================
 # MODULE 6: PASSWORD ANALYSIS
 # ==========================================
@@ -187,7 +189,7 @@ def analyze_password(password, common_passwords):
         "issues": issues
     }
 
-
+# This function analyzes the password based on various criteria, including common password matches, length, repeated characters, and predictable sequences. It compiles a list of identified issues and assigns an educational strength rating (Weak, Moderate, or Strong) based on the analysis. The results are returned as a dictionary containing the analysis details.
 # ==========================================
 # MODULE 7: SECURITY RECOMMENDATIONS
 # ==========================================
@@ -227,7 +229,7 @@ def generate_recommendations(results):
 
     return recommendations
 
-
+# This function generates security recommendations based on the analysis results. It provides suggestions to improve password strength, such as avoiding common passwords, using longer passwords, and avoiding repeated characters or predictable sequences. If no weaknesses are detected, it indicates that the password appears strong based on the checks performed.
 # ==========================================
 # MODULE 8: DISPLAY RESULTS
 # ==========================================
@@ -274,20 +276,42 @@ def display_results(results, recommendations):
 
     print("\n======================================")
 
-
+# This function displays the results of the password analysis in a user-friendly format. It shows the password length, strength rating, and the outcomes of various security checks (common password detection, repeated characters, and predictable sequences). It also lists any identified weaknesses and provides recommendations for improving password security, all without revealing the actual password entered by the user.
 # ==========================================
 # MODULE 9: MAIN PROGRAM
 # ==========================================
 
-def main():
+def parse_arguments(argv=None):
+    """
+    Parse command-line options.
+
+    The user can supply an external password dictionary with --wordlist.
+    If no path is supplied, the bundled common-password dictionary is used.
+    """
+
+    parser = argparse.ArgumentParser(
+        description="Analyze a fictional test password for common weaknesses."
+    )
+
+    parser.add_argument(
+        "--wordlist",
+        type=Path,
+        default=COMMON_PASSWORDS_FILE,
+        help="Path to a custom password dictionary (one password per line)."
+    )
+
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+
+    args = parse_arguments(argv)
 
     print("\nPASSWORD STRENGTH ANALYZER")
     print("--------------------------")
 
     try:
-        common_passwords = load_common_passwords(
-            COMMON_PASSWORDS_FILE
-        )
+        common_passwords = load_common_passwords(args.wordlist)
 
     except OSError as error:
         print(f"Error loading password dictionary: {error}")

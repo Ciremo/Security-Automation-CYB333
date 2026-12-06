@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 
-import unittest
+import io
 import tempfile
+import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from password_analyzer import (
-    COMMON_PASSWORDS_FILE,
     load_common_passwords,
     normalize_password,
     check_common_password,
     check_repeated_characters,
     check_sequences,
     analyze_password,
-    generate_recommendations
+    generate_recommendations,
+    main,
 )
 
 
@@ -20,20 +23,30 @@ class TestPasswordAnalyzer(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Load the password dictionary once for testing."""
+        """Create a small, predictable dictionary for the unit tests."""
 
-        cls.common_passwords = load_common_passwords(
-            COMMON_PASSWORDS_FILE
+        cls.default_test_directory = tempfile.TemporaryDirectory()
+        cls.default_dictionary_path = (
+            Path(cls.default_test_directory.name) / "common_passwords.txt"
         )
+        cls.default_dictionary_path.write_text(
+            "password\npassword123\n",
+            encoding="utf-8"
+        )
+        cls.common_passwords = load_common_passwords(
+            cls.default_dictionary_path
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.default_test_directory.cleanup()
 
     # --------------------------------------
     # Test 1: Password normalization
     # --------------------------------------
 
     def test_password_normalization(self):
-
         result = normalize_password("P@ssw0rd")
-
         self.assertEqual(result, "password")
 
     # --------------------------------------
@@ -41,12 +54,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_common_password_detection(self):
-
         result = check_common_password(
             "password123",
             self.common_passwords
         )
-
         self.assertTrue(result)
 
     # --------------------------------------
@@ -54,12 +65,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_password_substitution(self):
-
         result = check_common_password(
             "p@ssword",
             self.common_passwords
         )
-
         self.assertTrue(result)
 
     # --------------------------------------
@@ -67,12 +76,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_uncommon_password(self):
-
         result = check_common_password(
             "Cedar-River!Orbit-72",
             self.common_passwords
         )
-
         self.assertFalse(result)
 
     # --------------------------------------
@@ -80,11 +87,7 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_repeated_characters(self):
-
-        result = check_repeated_characters(
-            "Mango!!!!Tree2026"
-        )
-
+        result = check_repeated_characters("Mango!!!!Tree2026")
         self.assertTrue(result)
 
     # --------------------------------------
@@ -92,11 +95,7 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_no_repeated_characters(self):
-
-        result = check_repeated_characters(
-            "Cedar-River!Orbit-72"
-        )
-
+        result = check_repeated_characters("Cedar-River!Orbit-72")
         self.assertFalse(result)
 
     # --------------------------------------
@@ -104,11 +103,7 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_predictable_sequence(self):
-
-        result = check_sequences(
-            "Blue1234!Garden"
-        )
-
+        result = check_sequences("Blue1234!Garden")
         self.assertTrue(result)
 
     # --------------------------------------
@@ -116,9 +111,7 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_reverse_sequence(self):
-
         result = check_sequences("Garden4321!")
-
         self.assertTrue(result)
 
     # --------------------------------------
@@ -126,12 +119,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_strong_password_rating(self):
-
         results = analyze_password(
             "Cedar-River!Orbit-72",
             self.common_passwords
         )
-
         self.assertEqual(results["strength"], "Strong")
 
     # --------------------------------------
@@ -139,12 +130,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_weak_password_rating(self):
-
         results = analyze_password(
             "password123",
             self.common_passwords
         )
-
         self.assertEqual(results["strength"], "Weak")
 
     # --------------------------------------
@@ -152,12 +141,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_moderate_password_rating(self):
-
         results = analyze_password(
             "Mango!!!!Tree2026",
             self.common_passwords
         )
-
         self.assertEqual(results["strength"], "Moderate")
 
     # --------------------------------------
@@ -165,12 +152,10 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_recommendations(self):
-
         results = analyze_password(
             "Mango!!!!Tree2026",
             self.common_passwords
         )
-
         recommendations = generate_recommendations(results)
 
         self.assertTrue(
@@ -183,16 +168,98 @@ class TestPasswordAnalyzer(unittest.TestCase):
     # --------------------------------------
 
     def test_missing_password_dictionary(self):
-
         with tempfile.TemporaryDirectory() as temp_dir:
-
             missing_file = Path(temp_dir) / "missing.txt"
 
             with self.assertRaises(FileNotFoundError):
-
                 load_common_passwords(missing_file)
+
+    # ======================================
+    # Six additional external-dictionary tests
+    # ======================================
+
+    # Test 14: Load entries from a custom dictionary
+    def test_custom_dictionary_loading(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "custom.txt"
+            dictionary.write_text(
+                "# Example entries\nRedPanda2026!\n\nBlueTulip77!\n",
+                encoding="utf-8"
+            )
+
+            words = load_common_passwords(dictionary)
+
+            self.assertEqual(
+                words,
+                {
+                    normalize_password("RedPanda2026!"),
+                    normalize_password("BlueTulip77!"),
+                }
+            )
+
+    # Test 15: Detect a password from a custom dictionary
+    def test_custom_dictionary_detection(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "custom.txt"
+            dictionary.write_text("RedPanda2026!\n", encoding="utf-8")
+            words = load_common_passwords(dictionary)
+
+            self.assertTrue(
+                check_common_password("RedPanda2026!", words)
+            )
+
+    # Test 16: Apply normalization to custom dictionary entries
+    def test_custom_dictionary_substitution_detection(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "custom.txt"
+            dictionary.write_text("password\n", encoding="utf-8")
+            words = load_common_passwords(dictionary)
+
+            self.assertTrue(check_common_password("p@ssw0rd", words))
+
+    # Test 17: Handle an empty dictionary
+    def test_empty_password_dictionary(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "empty.txt"
+            dictionary.write_text("# No entries yet\n\n", encoding="utf-8")
+
+            self.assertEqual(load_common_passwords(dictionary), set())
+
+    # Test 18: Use the custom dictionary supplied at the command line
+    def test_cli_uses_custom_dictionary(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dictionary = Path(temp_dir) / "custom.txt"
+            dictionary.write_text("RedPanda2026!\n", encoding="utf-8")
+
+            output = io.StringIO()
+
+            with patch("password_analyzer.getpass",
+                       return_value="RedPanda2026!"):
+                with redirect_stdout(output):
+                    exit_code = main(["--wordlist", str(dictionary)])
+
+            self.assertEqual(exit_code, 0)
+            self.assertIn("Common password: Detected", output.getvalue())
+
+    # Test 19: Report a missing dictionary supplied at the command line
+    def test_cli_reports_missing_dictionary(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_dictionary = Path(temp_dir) / "does_not_exist.txt"
+            output = io.StringIO()
+
+            with patch("password_analyzer.getpass") as mocked_getpass:
+                with redirect_stdout(output):
+                    exit_code = main(
+                        ["--wordlist", str(missing_dictionary)]
+                    )
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn(
+                "Error loading password dictionary",
+                output.getvalue()
+            )
+            mocked_getpass.assert_not_called()
 
 
 if __name__ == "__main__":
-
     unittest.main()
